@@ -1,8 +1,9 @@
-_commit: a728f53
+_commit: 78416da
 _src_path: https://github.com/mizucopo/repo-template.git
 author_email: mizu.copo@gmail.com
 author_name: みず
 docker_build_context: .
+docker_build_context_rules: []
 docker_image_name: comfyui-extended
 docker_login_username: mizucopo
 docker_project_initial_revision_zero: true
@@ -12,11 +13,15 @@ docker_quality_platforms: []
 docker_quality_smoke_offline: false
 docker_quality_test_target: ''
 docker_registry: mizucopo
+docker_release_additional_smokes: []
+docker_release_classification_job: release-classification
 docker_release_platforms: []
 docker_release_push_only: true
 docker_release_smoke_offline: false
+docker_release_smoke_script: ''
 docker_release_tag_prefix: ''
 docker_release_unittest: true
+docker_skip_classify: true
 docker_smoke_command: ''
 dockerfile_path: Dockerfile
 project_description: ComfyUI の CUDA 対応 Docker イメージ
@@ -26,6 +31,7 @@ repo_template_policy_ruleset_source: false
 use_aws_ecr: false
 use_chrome_extension: false
 use_dependabot_docker: true
+use_dependabot_docker_compose: false
 use_dependabot_github_actions: true
 use_docker: true
 use_docker_quality_hook: true
