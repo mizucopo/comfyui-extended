@@ -2,20 +2,19 @@
   "version": {
     "scheme": "upstream-revision",
     "revision_path": "revision",
+    "initial_revision_zero": true,
     "sources": [
       {
         "path": "version",
         "format": "text"
       }
     ],
-    "locks": [
-    ]
+    "locks": []
   },
   "publication": {
     "release_tag": "{version}{revision_suffix}",
     "github_release": true,
-
-    "release_paths": ["version", "revision", "Dockerfile", ".github/release.json"],
+    "release_paths": ["version", "Dockerfile", "revision"],
     "latest_image": "extended",
     "images": [
       {

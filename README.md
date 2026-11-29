@@ -90,3 +90,8 @@ main への squash merge 後、テスト・ビルドに成功すれば自動公�
 `version` は上流タグの `v` を除いた値です。イメージ・Git タグ・Release 名は
 初回が `x.y.z`、同じ上流版の改訂が `x.y.z-r1` 以降になります。
 上流版の更新時は `revision` を空にし、同じ版の改訂番号は公開時に自動採番します。
+
+上流版を更新する場合、Dockerfile 冒頭の `COMFYUI_VERSION` を `version` と揃え、
+`COMFYUI_COMMIT` はその公式タグが指す commit に更新します。ビルドは公式タグの
+SHA を照合します。ベースイメージだけを更新する場合は `PYTORCH_IMAGE` のタグと
+digest を同時に更新し、`version` と `revision` は変更しません。
