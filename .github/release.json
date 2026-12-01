@@ -1,6 +1,7 @@
 {
   "version": {
     "scheme": "upstream-revision",
+
     "revision_path": "revision",
     "initial_revision_zero": true,
     "sources": [
