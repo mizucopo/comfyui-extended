@@ -84,8 +84,9 @@ GPU での生成やモデルの互換性は実機で別途確認してくださ�
 
 Docker Hub の公開先は
 [`mizucopo/comfyui-extended`](https://hub.docker.com/r/mizucopo/comfyui-extended) です。
-main への squash merge 後、テスト・ビルドに成功すれば自動公開されます。
-ラベルや手動実行は不要です。詳細は [docs/release.md](docs/release.md) を参照してください。
+公開する PR には [CONTRIBUTING.md](CONTRIBUTING.md#リリース分類) に従って分類ラベルと理由を設定します。
+main への squash merge 後にテスト・ビルドが成功すると公開されます。
+分類ラベルがない場合は公開を見送ります。詳しくは [docs/release.md](docs/release.md) を参照してください。
 
 `version` は上流タグの `v` を除いた値です。イメージ・Git タグ・Release 名は
 初回が `x.y.z`、同じ上流版の改訂が `x.y.z-r1` 以降になります。

@@ -1,4 +1,4 @@
-"""Exercise automatic merge releases against an isolated local Git remote."""
+"""Exercise classified merge releases against an isolated local Git remote."""
 
 import importlib.util
 from pathlib import Path
@@ -46,7 +46,8 @@ class GitHubFixture:
 
     def add(self, number, base, merge):
         self.prs[number] = {"number": number, "base": {"sha": base},
-                            "labels": [], "body": ""}
+                            "labels": [{"name": "release:patch"}],
+                            "body": "Maintenance of the ComfyUI image."}
         self.merges[number] = merge
 
 
@@ -95,6 +96,12 @@ class MergeReleaseTests(unittest.TestCase):
     def prepare(self, run_id, source):
         result = release.prepare(self.repo, self.gh, str(run_id), source)
         self.assertEqual(result["publish"], "true")
+        if self.repo.fetch_main() == source:
+            self.assertNotIn(result["release_tag"], self.repo.text("tag").splitlines())
+        release.finalize(
+            self.repo, self.gh, result["release_sha"], str(run_id),
+            verification={"images": {"extended": "sha256:" + "a" * 64}},
+        )
         self.assertEqual(self.repo.fetch_main(), result["release_sha"])
         self.assertEqual(self.repo.text("rev-list", "-n", "1", result["release_tag"]),
                          result["release_sha"])
@@ -108,7 +115,7 @@ class MergeReleaseTests(unittest.TestCase):
         self.gh.add(number, base, source)
         return source
 
-    def test_unlabeled_merge_publishes_and_duplicate_runs_reuse_or_skip(self):
+    def test_classified_merge_publishes_and_duplicate_runs_reuse_or_skip(self):
         first = self.prepare(101, self.source)
         self.assertEqual(first["release_tag"], self.version)
         self.assertEqual(self.repo.blob(first["release_sha"], "revision"), b"r0\n")
@@ -126,18 +133,26 @@ class MergeReleaseTests(unittest.TestCase):
         self.assertEqual(second["release_tag"], self.version + "-r1")
         self.assertEqual(second["version"], self.version)
 
-    def test_docs_only_merge_publishes_without_classification(self):
+    def test_unclassified_docs_wait_for_the_next_classified_merge(self):
         self.prepare(101, self.source)
         source = self.merge(2, {"README.md": b"Documentation-only update\n"})
-        # Irrelevant or invalid classification labels must not gate this scheme.
-        self.gh.prs[2]["labels"] = [
-            {"name": "release:none"}, {"name": "release:major"}
-        ]
-        second = self.prepare(102, source)
+        self.gh.prs[2]["labels"] = []
+        self.assertEqual(release.prepare(self.repo, self.gh, "102", source),
+                         {"publish": "false"})
+        self.assertEqual(self.repo.fetch_main(), source)
+        self.assertEqual(self.repo.text("tag").splitlines(), [self.version])
+        second = self.prepare(103, self.merge(3, {"notes.md": b"Follow-up\n"}))
         self.assertEqual(second["release_tag"], self.version + "-r1")
         self.assertEqual(second["version"], self.version)
         self.assertEqual(self.repo.blob(second["release_sha"], "README.md"),
                          b"Documentation-only update\n")
+
+    def test_invalid_classification_stops_before_numbering(self):
+        self.gh.prs[1]["labels"] = [{"name": "release:none"}, {"name": "release:major"}]
+        with self.assertRaisesRegex(release.PreparationError, "exactly one release"):
+            release.prepare(self.repo, self.gh, "101", self.source)
+        self.assertEqual(self.repo.fetch_main(), self.source)
+        self.assertEqual(self.repo.text("tag"), "")
 
     def test_new_upstream_restarts_at_r0(self):
         self.prepare(101, self.source)
