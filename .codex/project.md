@@ -5,7 +5,7 @@
   between Dockerfile and README.
 - Model downloads and GPU generation are not part of ordinary image configuration checks.
 - Docker Hub tokens belong in GitHub Actions secrets. Do not read, copy or commit their values.
-- Main squash merges publish automatically after validation; release labels are not required.
+- Follow CONTRIBUTING.md for release classification. Only classified squash merges publish after validation.
   Preparing this configuration does not authorize an actual merge or Docker Hub push.
 - `version` follows the official ComfyUI tag without its `v` prefix. Use the template's
   `upstream-revision` scheme and `revision` file for image-specific changes; never bump the
