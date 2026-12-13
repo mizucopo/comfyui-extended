@@ -27,7 +27,7 @@ check_startup() {
     scenario=$1
     expected=$2
     shift 2
-    actual=$(docker run --rm --volume "$probe_dir/main.py:/opt/ComfyUI/main.py:ro" "$@")
+    actual=$(docker run --rm --network none --volume "$probe_dir/main.py:/opt/ComfyUI/main.py:ro" "$@")
     if [ "$actual" != "$expected" ]; then
         printf '%s\nExpected: %s\nActual: %s\n' "$scenario" "$expected" "$actual" >&2
         return 1

@@ -1,14 +1,13 @@
-_commit: 9b5df1c
+_commit: 5faa7fa
 _src_path: https://github.com/mizucopo/repo-template.git
 author_email: mizu.copo@gmail.com
 author_name: みず
-docker_quality_targets: []
 docker_registry: mizucopo
 docker_version_scheme: upstream-revision
 project_description: ComfyUI の CUDA 対応 Docker イメージ
 project_name: comfyui-extended
 project_version: 0.41.3
-release_type: docker
+release_type: docker-project
 use_aws_ecr: false
 use_chrome_extension: false
 use_docker: true
