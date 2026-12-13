@@ -60,7 +60,7 @@ Docker Hub の共通 image 照会は、repository-level の権限・可視性確
 
 標準の `Docker Release` は main への push または main からの手動実行で開始します。`tests/docker_release_checks.sh` は存在すれば公開前に読み取り専用ジョブで実行します。標準 unittest を使う場合は、このファイルで `python3 -B -m unittest discover -s tests -v` を実行します。
 
-upstream-revision でも公開する PR には [分類ラベルと理由](../CONTRIBUTING.md#リリース分類) が必要です。`release_paths` は公開計画の入力を宣言します。
+upstream-revision でも公開する PR には [分類ラベルと理由](../CONTRIBUTING.md#リリース分類) が必要です。`release_paths` は公開計画の入力を宣言します。 プロジェクトのビルド入力は [Docker project pipeline](docker-project-pipeline.md) を参照してください。
 
 既存の upstream-revision 利用先は、repo-template の変更が main に取り込まれた後、clean な非 main branch で `copier update --trust --defaults --vcs-ref HEAD` を行う。共通 `release.py`、分類 workflow、CONTRIBUTING.md、PR テンプレート、公開手順の差分・競合を確認し、製品の品質 gate を実行する。version.scheme、version source、revision、公開先と tag 形式は製品の既存設定を保持する。共通 script の独自改変や入力一覧の拡張は、この公開方針の移行条件ではない。
 
@@ -108,6 +108,8 @@ upstream-revision でも公開する PR には [分類ラベルと理由](../CON
 汎用 Release・Docker Release・Docker project pipeline は、添付済み asset と公開設定の image を本文の管理ブロックに案内する。既存のリリースノート・手書き本文は保持し、再実行では同じブロックを更新する。Docker Hub はリンクと実際の version tag の PULL コマンドを載せ、ECR は ECR の PULL コマンドを載せる。公開先の照会失敗・未提供 image は公開前に停止する。
 
 Docker Release（Rust の有無にかかわらず）と Docker project pipeline は新規 Release を draft として作り、最終 image 照会と配布案内の本文更新が成功した時点で公開する。照会・本文更新が失敗した場合は draft のまま元 run を再実行する。
+
+宣言ビルドの古い run を再実行すると、元の採番 commit のスクリプトを使う。未公開の draft に旧スクリプトが生成したイメージ一覧がある場合は、再実行前に該当する見出し、一覧、Docker Hub の URL 行を draft から取り除く。変更一覧、手書きの本文、その他の配布案内は残す。公開時に配布処理が Docker Hub リンクと固定タグの `docker pull` を追加する。
 
 `use_rust=true` の汎用 Release・Docker Release では、次の4対象すべてに Rust CLI を配布する。`tests/release_smoke.py` があれば、PR と公開の両方で作成済みアーカイブを検証する。root Cargo package の default features で有効な全 executable を同梱し、library のみ・無効な optional CLI のみの場合は配布 archive を作らない。Tauri の bundle 経路とは独立しており、Python のみの project や Docker project pipeline にこの配布 job は生成しない。
 
