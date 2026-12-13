@@ -1097,47 +1097,6 @@ class GitHub(GitHubAPI):
                 yield sha, associations[sha]
 
 
-def project_inputs(git, commit, publish):
-    """Resolve project-owned inputs from the same tree as the release policy."""
-    declaration = ".github/docker-project-build.json"
-    hook = ".github/scripts/docker-image-project.sh"
-    data = git.blob(commit, declaration, optional=True)
-    has_hook = git.blob(commit, hook, optional=True) is not None
-    require(
-        (data is not None) != has_hook,
-        f"Commit exactly one of {declaration} and {hook}",
-    )
-    if has_hook:
-        return ["Dockerfile", POLICY, hook]
-
-    spec = json.loads(data)
-    images = spec.get("images") if isinstance(spec, dict) else None
-    names = [image["name"] for image in publish["images"]]
-    require(
-        isinstance(images, dict)
-        and set(images) == set(names)
-        and all(isinstance(entry, dict) for entry in images.values()),
-        "Build declaration must match all published images",
-    )
-    require(
-        all(entry.get("context", ".") == "." for entry in images.values()),
-        "Docker build context must be the repository root",
-    )
-    paths = [images[name].get("dockerfile") for name in names] + [POLICY]
-    if "verify_script" in spec:
-        script = spec["verify_script"]
-        require(isinstance(script, str) and script.endswith(".sh"), "Invalid verify_script")
-        paths.append(script)
-    for path in paths:
-        require(
-            re.fullmatch(r"[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*", safe_path(path))
-            and ".git" not in path.casefold().split("/"),
-            f"Invalid Docker build input: {path!r}",
-        )
-        git.blob(commit, path)
-    return [*paths, declaration]
-
-
 def policy_at(git, commit):
     policy = json.loads(git.blob(commit, POLICY))
     require(
@@ -1194,11 +1153,6 @@ def policy_at(git, commit):
             ),
             "Python tag-only numbering requires pyproject.toml and uv.lock",
         )
-    # Older numbered commits already contain the complete, frozen path list.
-    if publish.get("resolve_project_inputs"):
-        paths = [path for path in publish["release_paths"] if path != POLICY]
-        paths.extend(project_inputs(git, commit, publish))
-        publish["release_paths"] = list(dict.fromkeys(paths))
     return policy
 
 
@@ -2217,55 +2171,6 @@ def release_notes(git, gh, plan, releases, supplement=""):
     )
 
 
-def remove_legacy_docker_summary(git, plan, supplement):
-    if "## " not in supplement:
-        return supplement
-    # Match the entire summary emitted by the legacy declarative builder,
-    # including the configured labels, immutable refs and registry link.
-    spec = Path(git.root, ".github/docker-project-build.json")
-    if not spec.is_file():
-        return supplement
-    notes = json.loads(spec.read_text()).get("notes", {})
-    introduction = notes.get("introduction", "")
-    lines = [f"## {notes.get('heading', 'Docker images')}", ""]
-    if introduction:
-        lines.extend((introduction, ""))
-    for image in plan["images"]:
-        name = image["name"]
-        label = notes.get("labels", {}).get(name, name)
-        lines.append(f"- {label}: `{image['repository']}:{image['tag']}`")
-    repository = plan["images"][0]["repository"]
-    lines.extend(("", f"Docker Hub: https://hub.docker.com/r/{repository}"))
-    summary = r"\r?\n".join(map(re.escape, lines))
-    # A release note may quote the exact summary as a Markdown code example.
-    pattern = re.compile(
-        r"^ {0,3}(?P<fence>`{3,}|~{3,})(?P<info>[^\r\n]*)"
-        r"|^" + summary + r"(?=\r?$)",
-        re.MULTILINE,
-    )
-    fence = ""
-    generated = None
-    for match in pattern.finditer(supplement):
-        if delimiter := match["fence"]:
-            info = match["info"]
-            if fence:
-                if delimiter.startswith(fence) and not info.strip():
-                    fence = ""
-            elif delimiter.startswith("~") or "`" not in info:
-                fence = delimiter
-        elif not fence:
-            if generated is not None:
-                return supplement
-            generated = match
-    if generated is None:
-        return supplement
-    prefix = supplement[: generated.start()]
-    suffix = supplement[generated.end() :]
-    if introduction:
-        return prefix + introduction + suffix
-    return prefix + suffix.lstrip("\r\n")
-
-
 def draft_release_notes(git, gh, plan, body):
     marker, separator, after_marker = body.partition("\n")
     if separator and marker.rstrip("\r") == DRAFT_SUPPLEMENT.rstrip("\n"):
@@ -2291,7 +2196,6 @@ def draft_release_notes(git, gh, plan, body):
             supplement = body[link.end() :]
         else:
             return release_notes(git, gh, plan, gh.pages("/releases"), body)
-    supplement = remove_legacy_docker_summary(git, plan, supplement)
     return release_notes(git, gh, plan, gh.pages("/releases"), supplement)
 
 

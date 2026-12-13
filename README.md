@@ -4,18 +4,18 @@ ComfyUI の CUDA 対応 Docker イメージです。モデルの重みは含み�
 
 ## 必要条件
 
-- Linux amd64、NVIDIA Container Toolkit、ベースイメージの CUDA に対応する GPU ドライバー。
-- ビルドには大きな CUDA ベースと Python 依存のダウンロードが必要です。
+- Linux（`linux/amd64` または `linux/arm64`）、NVIDIA Container Toolkit、CUDA 13.0 に対応する NVIDIA GPU とドライバー。
+- 両アーキテクチャとも CUDA 版の PyTorch と cuDNN をダウンロードするため、ビルドには十分な空き容量が必要です。
 - Apple Silicon でのネイティブ GPU 実行には対応しません。
 
 ComfyUI の[公式タグ](https://github.com/Comfy-Org/ComfyUI/tags)は `vx.y.z` 形式です。
-使用する版は [version](version)、PyTorch/CUDA ベースと固定 digest は
+使用する版は [version](version)、PyTorch のバージョンと NVIDIA CUDA ベースの固定 digest は
 [Dockerfile](Dockerfile) を確認してください。
 
 ## ビルドと起動
 
 ```sh
-docker buildx build --platform linux/amd64 --load -t comfyui-extended:local .
+docker buildx build --load -t comfyui-extended:local .
 docker run --rm --gpus all -p 127.0.0.1:8188:8188 comfyui-extended:local
 ```
 
@@ -82,10 +82,10 @@ GPU での生成やモデルの互換性は実機で別途確認してくださ�
 
 ## イメージの検査
 
-PR と公開時は [ビルド設定](.github/docker-project-build.json) に従い、
-Linux amd64 向けにビルドします。ローカルでは CI と同じ Python 3.14 を `python3` で
-使えるようにして、ビルド済みのイメージを指定します。GPU やモデルを使わずに、
-採番と版の整合性、起動引数の追加・上書き、GGUF と標準ノードの登録を検査できます。
+PR と公開時は共通の [Dockerfile](Dockerfile) で `linux/amd64` と `linux/arm64` をビルドします。
+ローカルでは Python 3.14 を `python3` で使えるようにして、
+ビルド済みのイメージを指定します。GPU やモデルを使わずに、採番と版の整合性、
+CUDA 対応の PyTorch と cuDNN、起動引数の追加・上書き、GGUF と標準ノードの登録を検査できます。
 
 ```sh
 bash tests/docker_release_checks.sh
@@ -106,5 +106,7 @@ main への squash merge 後にテスト・ビルドが成功すると公開さ�
 
 上流版を更新する場合、Dockerfile 冒頭の `COMFYUI_VERSION` を `version` と揃え、
 `COMFYUI_COMMIT` はその公式タグが指す commit に更新します。ビルドは公式タグの
-SHA を照合します。ベースイメージだけを更新する場合は `PYTORCH_IMAGE` のタグと
-digest を同時に更新し、`version` と `revision` は変更しません。
+SHA を照合します。CUDA ベースを更新する場合は `PYTORCH_IMAGE` のタグと
+両アーキテクチャを含むマニフェストの digest を同時に更新してください。
+PyTorch の更新時は Dockerfile 内の `torch`、`torchvision`、`torchaudio` の組み合わせを
+両アーキテクチャで確認します。これらの更新だけなら `version` と `revision` は変更しません。

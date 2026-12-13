@@ -11,7 +11,17 @@ sh tests/check-docker-startup.sh "$image"
 
 exec docker run --rm --network none -i --entrypoint python "$image" - <<'PY'
 import asyncio
+import os
 import sys
+
+import torch
+import torchaudio
+import torchvision
+
+# Check the installed GPU runtime even on CI runners without an NVIDIA GPU.
+assert torch.backends.cuda.is_built()
+assert torch.version.cuda == os.environ["CUDA_VERSION"].rsplit(".", 1)[0]
+assert torch.backends.cudnn.is_available()
 
 sys.argv += ["--cpu", "--disable-all-custom-nodes", "--whitelist-custom-nodes",
              "ComfyUI-GGUF", "--disable-partner-nodes"]

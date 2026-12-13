@@ -1,13 +1,13 @@
-name: Docker Project Release
+name: Docker Release
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: write
+  pull-requests: read
 
 concurrency:
   group: release-main
@@ -60,14 +60,37 @@ jobs:
           python3 -I .github/scripts/release.py checkout-numbered
           python3 -I .github/scripts/release.py release-tag-state
 
-  release:
+  docker-release-checks:
     needs: prepare
-    if: needs.prepare.outputs.publish == 'true'
-    runs-on: ubuntu-latest
     env:
       RELEASE_SHA: ${{ needs.prepare.outputs.release_sha }}
+    if: needs.prepare.outputs.publish == 'true'
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout numbering commit for project checks
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.release_sha }}
+          persist-credentials: false
+      - name: Run repository release checks
+        if: needs.prepare.outputs.finalized != 'true' && hashFiles('tests/docker_release_checks.sh') != ''
+        timeout-minutes: 10
+        run: bash -- tests/docker_release_checks.sh
+
+  release:
+    needs: [prepare, docker-release-checks]
+    if: needs.prepare.outputs.publish == 'true'
+    runs-on: ubuntu-latest
     outputs:
-      promote_latest: ${{ steps.publish.outputs.promote_latest }}
+      is_prerelease: ${{ steps.metadata.outputs.is_prerelease }}
+      has_latest_image: ${{ steps.metadata.outputs.has_latest_image }}
+    env:
+      RELEASE_SHA: ${{ needs.prepare.outputs.release_sha }}
+      DOCKERHUB_USERNAME: "mizucopo"
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+
     steps:
       - name: Checkout numbering commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -82,47 +105,264 @@ jobs:
           export RELEASE_PLAN_OUTPUT="$RUNNER_TEMP/release-plan.json"
           printf 'RELEASE_PLAN_OUTPUT=%s\n' "$RELEASE_PLAN_OUTPUT" >> "$GITHUB_ENV"
           python3 -I .github/scripts/release.py plan
+      - name: Inspect GitHub Release
+        id: release-state
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.release_tag }}
+          INSPECT_DRAFT_RELEASES: "true"
+        run: |
+          set -euo pipefail
 
+          git fetch --force --tags
+
+          HEAD_SHA="$(git rev-parse HEAD)"
+          tag_exists=false
+          release_exists=false
+          release_asset_exists=false
+          release_is_draft=false
+          release_id=
+
+          if git show-ref --tags --verify --quiet "refs/tags/$TAG"; then
+            TAG_SHA="$(git rev-list -n 1 "refs/tags/$TAG")"
+            if [ "$TAG_SHA" != "$HEAD_SHA" ]; then
+              echo "::error::Tag $TAG already points to $TAG_SHA, not $HEAD_SHA."
+              exit 1
+            fi
+            tag_exists=true
+          fi
+
+          RELEASE_RESPONSE="$(mktemp)"
+          trap 'rm -f "$RELEASE_RESPONSE"' EXIT
+
+          github_release_read() {
+            python3 -I .github/scripts/release.py read-api "$@"
+          }
+
+          github_release_read --missing --path "/releases/tags/$TAG" > "$RELEASE_RESPONSE"
+          tag_release_id=
+          if jq -e '. != null' "$RELEASE_RESPONSE" > /dev/null; then
+            if ! tag_release_id="$(jq -er --arg tag "$TAG" '
+              select(.tag_name == $tag and (.draft | type == "boolean") and
+                (.assets | type == "array" and all(.[]; (.name | type == "string" and length > 0)))) |
+              .id | select(type == "number" and . > 0 and floor == .)
+            ' "$RELEASE_RESPONSE")"; then
+              echo "::error::GitHub Release $TAG returned invalid release metadata."
+              exit 1
+            fi
+            release_exists=true
+          fi
+
+          if [ "${INSPECT_DRAFT_RELEASES:-false}" = "true" ]; then
+            # The tag endpoint returns published releases only. Always include every page
+            # of the authenticated listing to detect drafts and duplicate matching tags.
+            if ! github_release_read --paginate --path "/releases" \
+              | jq --arg tag "$TAG" \
+                'if all(.[]; (.tag_name | type) == "string") then
+                   map(select(.tag_name == $tag)) |
+                   if length == 0 then null
+                   elif length == 1 then .[0]
+                   else error("Multiple GitHub Releases match the tag") end
+                 else error("Invalid GitHub Release listing") end' \
+                > "$RELEASE_RESPONSE"; then
+              echo "::error::Could not inspect draft GitHub Releases for $TAG."
+              exit 1
+            fi
+            if [ -n "${RELEASE_ID:-}" ]; then
+              if ! [[ "$RELEASE_ID" =~ ^[1-9][0-9]*$ ]] \
+                || ! jq -e --argjson id "$RELEASE_ID" \
+                  '. == null or .id == $id' "$RELEASE_RESPONSE" > /dev/null; then
+                echo "::error::Listed GitHub Release differs from retained ID."
+                exit 1
+              fi
+              github_release_read --path "/releases/$RELEASE_ID" > "$RELEASE_RESPONSE"
+              if ! jq -e --argjson id "$RELEASE_ID" '.id == $id' "$RELEASE_RESPONSE" > /dev/null; then
+                echo "::error::GitHub Release ID differs from retained ID."
+                exit 1
+              fi
+            fi
+            if [ "$(jq -r '. != null' "$RELEASE_RESPONSE")" = "true" ]; then
+              release_exists=true
+            fi
+
+            if [ "$release_exists" = "true" ]; then
+              if ! release_id="$(jq -er '.id | select(type == "number" and . > 0 and floor == .)' "$RELEASE_RESPONSE")" \
+                || ! release_is_draft="$(jq -er '.draft | select(type == "boolean") | tostring' "$RELEASE_RESPONSE")" \
+                || ! jq -e --arg tag "$TAG" '.tag_name == $tag and
+                  (.assets | type == "array" and all(.[]; (.name | type == "string" and length > 0)))' \
+                  "$RELEASE_RESPONSE" > /dev/null; then
+                echo "::error::GitHub Release $TAG returned invalid release metadata."
+                exit 1
+              fi
+              if [ -n "$tag_release_id" ] && [ "$release_id" != "$tag_release_id" ]; then
+                echo "::error::GitHub Release $TAG differs from the tag lookup."
+                exit 1
+              fi
+              if [ "$release_is_draft" = "false" ]; then
+                if ! planned_prerelease="$(jq -er '.publication.is_prerelease | select(type == "boolean") | tostring' "${RELEASE_PLAN_OUTPUT:-}")" \
+                  || ! jq -e --argjson prerelease "$planned_prerelease" \
+                    '(.prerelease | type == "boolean") and .prerelease == $prerelease' \
+                    "$RELEASE_RESPONSE" > /dev/null; then
+                  echo "::error::Published GitHub Release classification differs from publication plan."
+                  exit 1
+                fi
+              fi
+            fi
+          fi
+
+          if [ "$release_exists" = "true" ] && [ "$tag_exists" != "true" ]; then
+            echo "::error::GitHub Release $TAG exists, but the matching git tag was not found."
+            exit 1
+          fi
+
+          if [ -n "${RELEASE_ASSET_NAME:-}" ] && [ -n "${RELEASE_ASSET_NAMES:-}" ]; then
+            echo "::error::Specify only one release asset input."
+            exit 1
+          fi
+
+          if [ "$release_exists" = "true" ] && [ -n "${RELEASE_ASSET_NAME:-}${RELEASE_ASSET_NAMES:-}" ]; then
+            if [ -n "${RELEASE_ASSET_NAMES:-}" ]; then
+              IFS='|' read -r -a expected_assets <<< "$RELEASE_ASSET_NAMES"
+            else
+              expected_assets=("$RELEASE_ASSET_NAME")
+            fi
+            release_asset_exists=true
+            for asset_name in "${expected_assets[@]}"; do
+              if [ -z "$asset_name" ]; then
+                echo "::error::Release asset name must not be empty."
+                exit 1
+              fi
+              if ! asset_exists="$(
+                jq -r --arg name "$asset_name" \
+                  --argjson require_uploaded "${INSPECT_DRAFT_RELEASES:-false}" \
+                  'any(.assets[]?; .name == $name and
+                    ($require_uploaded == false or
+                     (.state == "uploaded" and (.size | type == "number" and . > 0))))' \
+                  "$RELEASE_RESPONSE"
+              )"; then
+                echo "::error::Could not inspect assets for GitHub Release $TAG."
+                exit 1
+              fi
+              case "$asset_exists" in
+                true) ;;
+                false) release_asset_exists=false ;;
+                *)
+                  echo "::error::GitHub Release $TAG returned an invalid asset state."
+                  exit 1
+                  ;;
+              esac
+            done
+          fi
+
+          {
+            echo "tag_exists=$tag_exists"
+            echo "release_exists=$release_exists"
+            echo "release_asset_exists=$release_asset_exists"
+            if [ "${INSPECT_DRAFT_RELEASES:-false}" = "true" ]; then
+              echo "release_is_draft=$release_is_draft"
+              echo "release_id=$release_id"
+            fi
+          } >> "$GITHUB_OUTPUT"
+
+
+      - name: Classify release version
+        id: metadata
+        run: |
+          is_prerelease="$(jq -er '.publication.is_prerelease | select(type == "boolean") | tostring' "$RELEASE_PLAN_OUTPUT")"
+          echo "is_prerelease=$is_prerelease" >> "$GITHUB_OUTPUT"
+          has_latest_image="$(jq -er '.publication.latest_image != null | tostring' "$RELEASE_PLAN_OUTPUT")"
+          echo "has_latest_image=$has_latest_image" >> "$GITHUB_OUTPUT"
+      - name: Inspect image staging reference
+        id: staging
+        if: steps.release-state.outputs.tag_exists != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I .github/scripts/release.py image-stage-plan
+      - name: Validate Docker build definition
+        if: steps.release-state.outputs.tag_exists != 'true'
+        run: docker build --check .
+      - name: Set up QEMU
+        if: steps.release-state.outputs.tag_exists != 'true'
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+
+      - name: Login to Docker Hub
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
-          python-version: "3.14"
+          username: "mizucopo"
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Inspect candidate tag state
-        id: tag-state
+      - name: Build candidate image
+        id: build-image
+        if: steps.release-state.outputs.tag_exists != 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: true
+          platforms: "linux/amd64,linux/arm64"
+          tags: mizucopo/comfyui-extended:${{ steps.staging.outputs.stage_tag }}
+      - name: Verify candidate image digest
+        id: verified-image
+        if: steps.release-state.outputs.tag_exists != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 -I .github/scripts/release.py release-tag-state
-
-      - name: Validate project images
-        if: steps.tag-state.outputs.tag_exists != 'true'
+          BUILT_IMAGE_DIGEST: ${{ steps.build-image.outputs.digest }}
+        run: python3 -I .github/scripts/release.py image-stage-verify
+      - name: Verify candidate platforms
+        if: steps.release-state.outputs.tag_exists != 'true'
+        shell: bash
         env:
-          IMAGE_REPOSITORY: "mizucopo/comfyui-extended"
-        run: python3 .github/scripts/docker-image-pipeline.py quality
-
-      - name: Finalize tag and publish verified images and GitHub Release
-        id: publish
+          DIGEST: ${{ steps.verified-image.outputs.digest }}
+          EXPECTED_PLATFORMS: '["linux/amd64", "linux/arm64"]'
+        run: |
+          docker buildx imagetools inspect --raw "mizucopo/comfyui-extended@$DIGEST" |
+            jq -es --argjson expected "$EXPECTED_PLATFORMS" '
+              length == 1 and
+              ([.[0].manifests[].platform | select(.os != "unknown") | .os + "/" + .architecture]
+               | sort == ($expected | sort))
+            '
+      - name: Smoke test candidate image
+        if: steps.release-state.outputs.tag_exists != 'true'
         env:
-          IMAGE_REPOSITORY: "mizucopo/comfyui-extended"
-          DOCKERHUB_USERNAME: "mizucopo"
-          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          DIGEST: ${{ steps.verified-image.outputs.digest }}
+        run: |
+          image="mizucopo/comfyui-extended@$DIGEST"
+          docker pull "$image"
+          docker tag "$image" release-check
+      - name: Run repository Docker smoke tests
+        if: steps.release-state.outputs.tag_exists != 'true' && hashFiles('tests/docker_smoke.sh') != ''
+        timeout-minutes: 10
+        run: |
+          env -u GH_TOKEN -u GITHUB_TOKEN -u DOCKERHUB_TOKEN -u DOCKER_TOKEN \
+            -u AWS_ACCESS_KEY_ID -u AWS_SECRET_ACCESS_KEY -u AWS_SESSION_TOKEN \
+            bash -- tests/docker_smoke.sh release-check
+      - name: Finalize Git tag and publish verified image
+        env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 .github/scripts/docker-image-pipeline.py release
+          VERIFIED_IMAGE_DIGEST: ${{ steps.verified-image.outputs.digest }}
+        run: python3 -I .github/scripts/release.py publish-images
+      - name: Create GitHub Release
+        id: create-release
+        if: steps.release-state.outputs.release_exists != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.release_tag }}
+          IS_PRERELEASE: ${{ steps.metadata.outputs.is_prerelease }}
+          RELEASE_DRAFT: "true"
+        run: python3 -I .github/scripts/release.py create
 
       - name: Complete GitHub Release distribution
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_ID: ${{ steps.publish.outputs.release_id }}
-
-          DOCKERHUB_USERNAME: "mizucopo"
-          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          RELEASE_ID: ${{ steps.create-release.outputs.release_id || steps.release-state.outputs.release_id }}
         run: python3 -I .github/scripts/release.py distribution
 
   promote-latest:
     needs: [prepare, release]
-    if: needs.release.outputs.promote_latest == 'true'
+    if: needs.prepare.outputs.publish == 'true' && needs.release.outputs.is_prerelease == 'false' && needs.release.outputs.has_latest_image == 'true'
     runs-on: ubuntu-latest
     env:
       RELEASE_SHA: ${{ needs.prepare.outputs.release_sha }}
@@ -149,12 +389,14 @@ jobs:
       - name: Set up Docker Buildx
         if: steps.latest-state.outputs.promote_latest == 'true'
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
       - name: Login to Docker Hub
         if: steps.latest-state.outputs.promote_latest == 'true'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           username: "mizucopo"
           password: ${{ secrets.DOCKERHUB_TOKEN }}
+
       - name: Publish latest image
         if: steps.latest-state.outputs.promote_latest == 'true'
         env:
