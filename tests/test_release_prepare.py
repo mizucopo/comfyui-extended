@@ -69,7 +69,11 @@ class MergeReleaseTests(unittest.TestCase):
         self.git(self.work, "add", ".")
         self.git(self.work, "commit", "-m", "Initial fixture")
         self.initial = self.git(self.work, "rev-parse", "HEAD")
-        for name in ("Dockerfile", "version", "revision", ".github/release.json"):
+        for name in (
+            "Dockerfile", "version", "revision", ".github/release.json",
+            ".github/docker-project-build.json", "tests/docker_release_checks.sh",
+            "tests/docker_smoke.sh", "tests/check-docker-startup.sh",
+        ):
             target = self.work / name
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / name, target)

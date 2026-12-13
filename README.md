@@ -80,6 +80,18 @@ GPU での生成やモデルの互換性は実機で別途確認してくださ�
 従来の SD 1.5 は `v1-5-pruned-emaonly.safetensors` を `models/checkpoints/` に配置し、
 別の SD 1.5 ワークフローで標準 `CheckpointLoaderSimple` を使用できます。
 
+## イメージの検査
+
+PR と公開時は [ビルド設定](.github/docker-project-build.json) に従い、
+Linux amd64 向けにビルドします。ローカルでは CI と同じ Python 3.14 を `python3` で
+使えるようにして、ビルド済みのイメージを指定します。GPU やモデルを使わずに、
+採番と版の整合性、起動引数の追加・上書き、GGUF と標準ノードの登録を検査できます。
+
+```sh
+bash tests/docker_release_checks.sh
+bash tests/docker_smoke.sh comfyui-extended:local
+```
+
 ## イメージの公開
 
 Docker Hub の公開先は

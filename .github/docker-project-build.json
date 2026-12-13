@@ -1,0 +1,10 @@
+{
+  "images": {
+    "extended": {
+      "check": true,
+      "dockerfile": "Dockerfile",
+      "platform": "linux/amd64"
+    }
+  },
+  "verify_script": "tests/docker_release_checks.sh"
+}
