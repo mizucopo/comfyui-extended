@@ -21,7 +21,7 @@ class DockerUpdateTests(unittest.TestCase):
         self.assertRegex(args.get("COMFYUI_COMMIT", ""), r"^[0-9a-f]{40}$")
         self.assertRegex(
             args.get("PYTORCH_IMAGE", ""),
-            r"^pytorch/pytorch:[^@]+@sha256:[0-9a-f]{64}$",
+            r"^nvidia/cuda:\d+\.\d+\.\d+-base-ubuntu\d+\.\d+@sha256:[0-9a-f]{64}$",
         )
         for name in ("COMFYUI_VERSION", "COMFYUI_COMMIT", "PYTORCH_IMAGE"):
             self.assertEqual(dockerfile.count(f"ARG {name}="), 1)

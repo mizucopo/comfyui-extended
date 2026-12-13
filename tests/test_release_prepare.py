@@ -71,8 +71,8 @@ class MergeReleaseTests(unittest.TestCase):
         self.initial = self.git(self.work, "rev-parse", "HEAD")
         for name in (
             "Dockerfile", "version", "revision", ".github/release.json",
-            ".github/docker-project-build.json", "tests/docker_release_checks.sh",
-            "tests/docker_smoke.sh", "tests/check-docker-startup.sh",
+            "tests/docker_release_checks.sh", "tests/docker_smoke.sh",
+            "tests/check-docker-startup.sh",
         ):
             target = self.work / name
             target.parent.mkdir(parents=True, exist_ok=True)

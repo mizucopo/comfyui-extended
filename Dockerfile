@@ -1,7 +1,7 @@
 ARG COMFYUI_VERSION=0.41.3
 ARG COMFYUI_COMMIT=8713616fcc321624e306bbd36be5906203dcb0dc
 ARG COMFYUI_GGUF_COMMIT=373048b8403a7820620065210a691263d4da0a61
-ARG PYTORCH_IMAGE=pytorch/pytorch:2.14.1-cuda13.0-cudnn9-runtime@sha256:3c0b174a1339193a5bcc4b37d737c9f5ca3c4782a2293d3888e4271367eddf44
+ARG PYTORCH_IMAGE=nvidia/cuda:13.0.3-base-ubuntu24.04@sha256:7c7413a56200486f71f181cad9310f6fd31b6bb21816ade15fc9c1e1e927a5c1
 
 FROM ${PYTORCH_IMAGE}
 ARG COMFYUI_VERSION
@@ -13,7 +13,8 @@ LABEL org.opencontainers.image.title="comfyui-extended" \
     org.opencontainers.image.source="https://github.com/mizucopo/comfyui-extended"
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends git libgl1 libglib2.0-0 python3-venv \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        ca-certificates gcc git libc6-dev libgl1 libglib2.0-0t64 libgomp1 python3-dev python3-venv \
     && rm -rf /var/lib/apt/lists/*
 
 RUN git init /opt/ComfyUI \
@@ -31,17 +32,19 @@ RUN git init /opt/ComfyUI/custom_nodes/ComfyUI-GGUF \
     && git checkout --detach FETCH_HEAD \
     && test "$(git rev-parse HEAD)" = "$COMFYUI_GGUF_COMMIT"
 
-# Keep the base image's matching torch/torchvision/torchaudio CUDA wheels.
-RUN python -m venv --system-site-packages /opt/venv
+RUN python3 -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
     HOME=/tmp \
     HF_HOME=/models/huggingface
 
-RUN python -c 'import importlib.metadata as m; print("\n".join(n+"=="+m.version(n) for n in ("torch", "torchvision", "torchaudio")))' > /tmp/torch-constraints \
-    && python -m pip install --no-cache-dir -c /tmp/torch-constraints -r /opt/ComfyUI/requirements.txt \
+# PyPI supplies CUDA wheels and cuDNN on both amd64 and arm64. Use the
+# CUDA base image to avoid shipping a second copy of the runtime libraries.
+RUN python -m pip install --no-cache-dir --no-compile --only-binary=:all: \
+        torch==2.14.1 torchvision==0.29.1 torchaudio==2.11.1 \
+        -r /opt/ComfyUI/requirements.txt \
         -r /opt/ComfyUI/custom_nodes/ComfyUI-GGUF/requirements.txt \
-    && rm /tmp/torch-constraints
+    && python -m pip check
 
 WORKDIR /opt/ComfyUI
 EXPOSE 8188
