@@ -4,32 +4,50 @@ ComfyUI の CUDA 対応 Docker イメージです。モデルの重みは含み�
 
 ## 必要条件
 
-- Linux（`linux/amd64` または `linux/arm64`）、NVIDIA Container Toolkit、CUDA 13.0 に対応する NVIDIA GPU とドライバー。
-- 両アーキテクチャとも CUDA 版の PyTorch と cuDNN をダウンロードするため、ビルドには十分な空き容量が必要です。
+- Docker と NVIDIA Container Toolkit で GPU を利用できる Linux 環境。
+- CUDA 13.0 に対応する NVIDIA GPU とドライバー。
 - Apple Silicon でのネイティブ GPU 実行には対応しません。
 
-ComfyUI の[公式タグ](https://github.com/Comfy-Org/ComfyUI/tags)は `vx.y.z` 形式です。
-使用する版は [version](version)、PyTorch のバージョンと NVIDIA CUDA ベースの固定 digest は
-[Dockerfile](Dockerfile) を確認してください。
+## 公開イメージで起動する
 
-## ビルドと起動
+[最新の安定版 Release](https://github.com/mizucopo/comfyui-extended/releases/latest) の
+「Docker Images」で、`docker pull` に続く固定タグ付きのイメージ名を確認し、
+次の例の `IMAGE` に指定します。ソースの取得やビルドは不要です。
+
+ここで使う [`0.41.3-r18`](https://github.com/mizucopo/comfyui-extended/releases/tag/0.41.3-r18) は
+`linux/amd64` 専用です。`linux/arm64` では[ソースからビルド](#ソースからビルドする)できます。
+
+モデルと出力を保存したいディレクトリで実行します。
 
 ```sh
-docker buildx build --load -t comfyui-extended:local .
-docker run --rm --gpus all -p 127.0.0.1:8188:8188 comfyui-extended:local
+IMAGE=mizucopo/comfyui-extended:0.41.3-r18
+docker pull "$IMAGE"
+mkdir -p models output
+docker run --rm --gpus all -p 127.0.0.1:8188:8188 \
+  -v "$PWD/models:/opt/ComfyUI/models:ro" \
+  -v "$PWD/output:/opt/ComfyUI/output" \
+  "$IMAGE"
 ```
 
-ブラウザーで `http://127.0.0.1:8188` を開きます。custom nodes は同梱の
+起動後、同じマシンのブラウザーで [http://127.0.0.1:8188](http://127.0.0.1:8188) を開き、
+ComfyUI のワークフロー編集画面が表示されれば起動成功です。`Ctrl+C` で停止すると
+コンテナは削除されますが、ホストの `models/`（コンテナからは読み取り専用）と `output/` は残ります。
+
+### 既定の起動設定
+
+コンテナ内では `python main.py` が `--listen 0.0.0.0 --port 8188` で待ち受けます。
+上の例ではホストのループバックアドレスにだけポートを公開します。custom nodes は同梱の
 [ComfyUI-GGUF（leejet fork）](https://github.com/leejet/ComfyUI-GGUF) だけを許可し、
-partner nodes は無効です。モデルや出力を保持するには、必要なデータをマウントしてください。
+partner nodes は無効です。
 
 ### 起動引数の追加と上書き
 
 イメージ名の後に指定した引数は、既定の引数に続けて ComfyUI に渡されます。
 `--lowvram` を追加する場合も、待受設定と同梱ノードの許可設定が適用されます。
+以下の例は同じシェルの `IMAGE` を使い、起動確認用にマウントを省略しています。
 
 ```sh
-docker run --rm --gpus all -p 127.0.0.1:8188:8188 comfyui-extended:local --lowvram
+docker run --rm --gpus all -p 127.0.0.1:8188:8188 "$IMAGE" --lowvram
 ```
 
 `--listen`、`--port`、`--whitelist-custom-nodes` は後に指定した値が優先されます。
@@ -40,13 +58,13 @@ ComfyUI には `main.py` の後の引数だけが渡されます。
 
 ```sh
 docker run --rm --gpus all -p 127.0.0.1:8190:8190 --entrypoint python \
-  comfyui-extended:local main.py --listen 0.0.0.0 --port 8190 --disable-all-custom-nodes --disable-partner-nodes
+  "$IMAGE" main.py --listen 0.0.0.0 --port 8190 --disable-all-custom-nodes --disable-partner-nodes
 ```
 
 GPU やモデルを使わず CLI を確認する場合は、次を実行します。
 
 ```sh
-docker run --rm comfyui-extended:local --cpu --help
+docker run --rm "$IMAGE" --cpu --help
 ```
 
 ## データの保存先
@@ -80,7 +98,23 @@ GPU での生成やモデルの互換性は実機で別途確認してくださ�
 従来の SD 1.5 は `v1-5-pruned-emaonly.safetensors` を `models/checkpoints/` に配置し、
 別の SD 1.5 ワークフローで標準 `CheckpointLoaderSimple` を使用できます。
 
-## イメージの検査
+## ソースからビルドする
+
+開発・検証用にビルドする場合は、リポジトリのルートで Docker Buildx を使い、
+ローカル用のタグ `comfyui-extended:local` を付けます。
+現行の [Dockerfile](Dockerfile) は `linux/amd64` と `linux/arm64` に対応しています。
+どちらも CUDA 版の PyTorch と cuDNN をダウンロードするため、十分な空き容量が必要です。
+
+```sh
+docker buildx build --load -t comfyui-extended:local .
+docker run --rm --gpus all -p 127.0.0.1:8188:8188 comfyui-extended:local
+```
+
+ComfyUI の[公式タグ](https://github.com/Comfy-Org/ComfyUI/tags)は `vx.y.z` 形式です。
+使用する版は [version](version)、PyTorch のバージョンと NVIDIA CUDA ベースの固定 digest は
+[Dockerfile](Dockerfile) を確認してください。
+
+### イメージの検査
 
 PR と公開時は共通の [Dockerfile](Dockerfile) で `linux/amd64` と `linux/arm64` をビルドします。
 ローカルでは Python 3.14 を `python3` で使えるようにして、
