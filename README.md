@@ -38,9 +38,13 @@ docker run --rm --gpus all -p 127.0.0.1:8188:8188 \
 ### 既定の起動設定
 
 コンテナ内では `python main.py` が `--listen 0.0.0.0 --port 8188` で待ち受けます。
-上の例ではホストのループバックアドレスにだけポートを公開します。custom nodes は同梱の
-[ComfyUI-GGUF（leejet fork）](https://github.com/leejet/ComfyUI-GGUF) だけを許可し、
-partner nodes は無効です。
+上の例ではホストのループバックアドレスにだけポートを公開します。
+custom nodes は同梱の ComfyUI-GGUF だけを許可し、partner nodes は無効です。
+
+GGUF 形式のモデルには `Unet Loader (GGUF)` などのノードを使えます。
+対応するモデルはイメージのタグによって異なります。現行の [Dockerfile](Dockerfile) では
+[city96/ComfyUI-GGUF](https://github.com/city96/ComfyUI-GGUF) を
+`COMFYUI_GGUF_COMMIT` で指定したコミットに固定しています。
 
 ### 起動引数の追加と上書き
 
@@ -81,24 +85,6 @@ docker run --rm "$IMAGE" --cpu --help
 任意の UID/GID で実行する場合は、データ保存先と一時領域に書き込み権限を設定してください。
 `HOME` は `/tmp`、アプリの一時領域は `/opt/ComfyUI/temp` と `/opt/ComfyUI/previews` です。
 GPU での生成やモデルの互換性は実機で別途確認してください。
-
-## Qwen-Image 2.1 GGUF
-
-[配布元のモデル](https://huggingface.co/abenzerps/Qwen-Image-2.1-Uncensored-Quantized#usage)
-と別途必要なテキストエンコーダー・VAE を、マウントするモデルディレクトリへ配置します。
-
-| ファイル | `models/` 以下の配置先 | 使用ノード |
-| --- | --- | --- |
-| `qwen-image-2.1-UC-BF16.gguf` | `diffusion_models/` | `Unet Loader (GGUF)` |
-| `qwen3vl_8b_bf16.safetensors` | `text_encoders/` | 標準 `CLIPLoader`（type: `qwen_image`） |
-| `qwen_image_2.1_vae_bf16.safetensors` | `vae/` | 標準 `VAELoader` |
-
-ワークフローの `UNETLoader` を `Unet Loader (GGUF)` に置き換えます。
-`custom_nodes` 全体をマウントすると同梱ノードが隠れるため、通常はマウント不要です。
-モデル本体の読み込み・GPU 推論は未検証です。
-
-従来の SD 1.5 は `v1-5-pruned-emaonly.safetensors` を `models/checkpoints/` に配置し、
-別の SD 1.5 ワークフローで標準 `CheckpointLoaderSimple` を使用できます。
 
 ## ソースからビルドする
 
