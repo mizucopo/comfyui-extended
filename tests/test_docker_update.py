@@ -19,13 +19,21 @@ class DockerUpdateTests(unittest.TestCase):
         args = dict(re.findall(r"^ARG ([A-Z_]+)=(.+)$", globals_, re.M))
         self.assertEqual(args.get("COMFYUI_VERSION"), (ROOT / "version").read_text().strip())
         self.assertRegex(args.get("COMFYUI_COMMIT", ""), r"^[0-9a-f]{40}$")
+        self.assertRegex(args.get("COMFYUI_GGUF_COMMIT", ""), r"^[0-9a-f]{40}$")
         self.assertRegex(
             args.get("PYTORCH_IMAGE", ""),
             r"^nvidia/cuda:\d+\.\d+\.\d+-base-ubuntu\d+\.\d+@sha256:[0-9a-f]{64}$",
         )
-        for name in ("COMFYUI_VERSION", "COMFYUI_COMMIT", "PYTORCH_IMAGE"):
+        for name in ("COMFYUI_VERSION", "COMFYUI_COMMIT", "COMFYUI_GGUF_COMMIT", "PYTORCH_IMAGE"):
             self.assertEqual(dockerfile.count(f"ARG {name}="), 1)
         self.assertEqual(re.findall(r"^FROM (.+)$", dockerfile, re.M), ["${PYTORCH_IMAGE}"])
+
+    def test_gguf_uses_pinned_upstream_and_installs_its_requirements(self):
+        dockerfile = (ROOT / "Dockerfile").read_text()
+        self.assertIn("git remote add origin https://github.com/city96/ComfyUI-GGUF.git", dockerfile)
+        self.assertIn('git fetch --depth 1 origin "$COMFYUI_GGUF_COMMIT"', dockerfile)
+        self.assertIn('test "$(git rev-parse HEAD)" = "$COMFYUI_GGUF_COMMIT"', dockerfile)
+        self.assertIn("-r /opt/ComfyUI/custom_nodes/ComfyUI-GGUF/requirements.txt", dockerfile)
 
     def test_source_checkout_accepts_matched_updates_and_rejects_a_stale_pin(self):
         dockerfile = (ROOT / "Dockerfile").read_text()

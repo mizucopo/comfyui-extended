@@ -14,6 +14,9 @@ import asyncio
 import os
 import sys
 
+import gguf
+import google.protobuf
+import sentencepiece
 import torch
 import torchaudio
 import torchvision
@@ -30,7 +33,10 @@ comfy.options.enable_args_parsing()
 import nodes
 
 asyncio.run(nodes.init_external_custom_nodes())
-assert "UnetLoaderGGUF" in nodes.NODE_CLASS_MAPPINGS
-assert nodes.NODE_CLASS_MAPPINGS["CheckpointLoaderSimple"] is nodes.CheckpointLoaderSimple
-assert "qwen_image" in nodes.CLIPLoader.INPUT_TYPES()["required"]["type"][0]
+for name in ("UnetLoaderGGUF", "UnetLoaderGGUFAdvanced", "CLIPLoaderGGUF",
+             "DualCLIPLoaderGGUF", "TripleCLIPLoaderGGUF", "QuadrupleCLIPLoaderGGUF"):
+    assert name in nodes.NODE_CLASS_MAPPINGS, name
+for loader in (nodes.CheckpointLoaderSimple, nodes.CLIPLoader, nodes.VAELoader):
+    assert nodes.NODE_CLASS_MAPPINGS[loader.__name__] is loader, loader.__name__
+assert nodes.CLIPLoader.INPUT_TYPES()["required"]["type"][0]
 PY

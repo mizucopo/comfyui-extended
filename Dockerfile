@@ -1,6 +1,6 @@
 ARG COMFYUI_VERSION=0.41.3
 ARG COMFYUI_COMMIT=8713616fcc321624e306bbd36be5906203dcb0dc
-ARG COMFYUI_GGUF_COMMIT=373048b8403a7820620065210a691263d4da0a61
+ARG COMFYUI_GGUF_COMMIT=6ea2651e7df66d7585f6ffee804b20e92fb38b8a
 ARG PYTORCH_IMAGE=nvidia/cuda:13.0.3-base-ubuntu24.04@sha256:7c7413a56200486f71f181cad9310f6fd31b6bb21816ade15fc9c1e1e927a5c1
 
 FROM ${PYTORCH_IMAGE}
@@ -24,10 +24,9 @@ RUN git init /opt/ComfyUI \
     && git checkout --detach FETCH_HEAD \
     && test "$(git rev-parse HEAD)" = "$COMFYUI_COMMIT"
 
-# This fork accepts the qwen_image21 GGUF architecture.
 RUN git init /opt/ComfyUI/custom_nodes/ComfyUI-GGUF \
     && cd /opt/ComfyUI/custom_nodes/ComfyUI-GGUF \
-    && git remote add origin https://github.com/leejet/ComfyUI-GGUF.git \
+    && git remote add origin https://github.com/city96/ComfyUI-GGUF.git \
     && git fetch --depth 1 origin "$COMFYUI_GGUF_COMMIT" \
     && git checkout --detach FETCH_HEAD \
     && test "$(git rev-parse HEAD)" = "$COMFYUI_GGUF_COMMIT"
