@@ -1,5 +1,5 @@
-ARG COMFYUI_VERSION=0.41.3
-ARG COMFYUI_COMMIT=8713616fcc321624e306bbd36be5906203dcb0dc
+ARG COMFYUI_VERSION=0.50.0
+ARG COMFYUI_COMMIT=908b255d84823bcd8449ce149bdd1ef3706a6490
 ARG COMFYUI_GGUF_COMMIT=6ea2651e7df66d7585f6ffee804b20e92fb38b8a
 ARG PYTORCH_IMAGE=nvidia/cuda:13.0.3-base-ubuntu24.04@sha256:7c7413a56200486f71f181cad9310f6fd31b6bb21816ade15fc9c1e1e927a5c1
 
@@ -40,7 +40,7 @@ ENV PATH="/opt/venv/bin:$PATH" \
 # PyPI supplies CUDA wheels and cuDNN on both amd64 and arm64. Use the
 # CUDA base image to avoid shipping a second copy of the runtime libraries.
 RUN python -m pip install --no-cache-dir --no-compile --only-binary=:all: \
-        torch==2.14.1 torchvision==0.29.1 torchaudio==2.11.1 \
+        torch==2.14.1 torchvision==0.29.2 torchaudio==2.11.1 \
         -r /opt/ComfyUI/requirements.txt \
         -r /opt/ComfyUI/custom_nodes/ComfyUI-GGUF/requirements.txt \
     && python -m pip check
