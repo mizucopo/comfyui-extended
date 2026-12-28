@@ -5,7 +5,7 @@ ComfyUI の CUDA 対応 Docker イメージです。モデルの重みは含み�
 ## 必要条件
 
 - Docker と NVIDIA Container Toolkit で GPU を利用できる Linux 環境。
-- CUDA 13.0 に対応する NVIDIA GPU とドライバー。
+- CUDA 13.2 に対応する NVIDIA GPU とドライバー。
 - Apple Silicon でのネイティブ GPU 実行には対応しません。
 
 ## 公開イメージで起動する
